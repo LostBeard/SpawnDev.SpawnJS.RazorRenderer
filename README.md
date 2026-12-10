@@ -151,10 +151,13 @@ nothing** - the app compiles cleanly, boots, and renders. Make sure the project 
 - `@key` reorders and removals with a verified 1:1 component-to-element lifetime
 - Mounting into a plain element or an open/closed shadow root
 
-Not yet ported from Blazor's renderer (contributions welcome): the full special-property set beyond `<input>`
-`value`/`checked` (select/textarea/option), MathML namespace, `<option>` deferred-value ordering, cross-render
-active-element focus preservation, `<script>` execution inside markup, and event delegation (listeners are
-currently per element, which is correct but not yet optimized).
+`value` on `<input>`, `<select>` and `<textarea>` is the live property, kept and applied again once the element is
+complete (a `<select>` gets its value before its `<option>`s exist), and an `<option>` added or re-valued selects
+itself when its `<select>` was waiting for it, as in Blazor's renderer (2.2.7).
+
+Not yet ported from Blazor's renderer (contributions welcome): `<select multiple>` bound to an array, input value
+normalization (date / time formats), cross-render active-element focus preservation, `<script>` execution inside
+markup, and event delegation (listeners are currently per element, which is correct but not yet optimized).
 
 ## Requirements
 

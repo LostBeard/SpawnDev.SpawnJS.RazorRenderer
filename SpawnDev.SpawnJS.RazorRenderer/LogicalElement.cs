@@ -26,6 +26,24 @@ internal sealed class LogicalElement
     /// <summary>The logical parent, or null for a root.</summary>
     public LogicalElement? Parent;
 
+    /// <summary>The tag name of an HTML element as created; null for SVG / MathML elements, text, markers and
+    /// containers. Read for the elements whose <c>value</c> Blazor treats specially (input, select, textarea, option).</summary>
+    public string? TagName;
+
+    /// <summary>
+    /// The <c>value</c> last applied to an input, select or textarea, kept so it can be applied again once the
+    /// element is complete (Blazor's <c>_blazorDeferredValue</c>). A <c>&lt;select&gt;</c> drops a value no
+    /// <c>&lt;option&gt;</c> matches yet, and its options are inserted after its attributes; a range input clamps a
+    /// value applied before its own <c>min</c>/<c>max</c>.
+    /// </summary>
+    public string? DeferredValue;
+
+    /// <summary>True while <see cref="DeferredValue"/> holds a value to re-apply.</summary>
+    public bool HasDeferredValue;
+
+    /// <summary>True when this is an HTML element named <paramref name="tag"/> (case-insensitive).</summary>
+    public bool IsTag(string tag) => string.Equals(TagName, tag, System.StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// The namespace this node's CHILDREN must be created in.
     /// <para>

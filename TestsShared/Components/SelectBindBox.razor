@@ -1,0 +1,28 @@
+@* The 'value' cases Blazor's renderer treats specially. A bound <select> gets its value before its <option>s are
+   inserted; a range input gets its value where @bind sits, before its own min/max; a <textarea>'s value is a
+   property. "add" adds an option and selects it in the same render. *@
+<div data-selectbind>
+    <select data-select @bind="Value">
+        @foreach (var option in Options)
+        {
+            <option value="@option">@option</option>
+        }
+    </select>
+    <span data-echo>@Value</span>
+    <button data-add @onclick="AddAndSelect">add</button>
+    <textarea data-area @bind="Text"></textarea>
+    <input data-range type="range" @bind="Range" min="0" max="1000" />
+</div>
+
+@code {
+    string Value = "c";
+    readonly List<string> Options = new() { "a", "b", "c" };
+    string Text = "hello area";
+    int Range = 750;
+
+    void AddAndSelect()
+    {
+        Options.Add("d");
+        Value = "d";
+    }
+}

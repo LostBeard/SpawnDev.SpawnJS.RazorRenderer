@@ -2,6 +2,17 @@
 
 All notable changes to SpawnDev.SpawnJS.RazorRenderer and SpawnDev.SpawnJS.RazorUI.
 
+## 2.2.7 - unreleased
+
+- **FIX: a bound `<select>` showed its first option on the first render** (Lore, SpawnGen Studio). Attributes are applied before an
+  element's children are inserted, so a `<select>` received its value while it had no `<option>`s and the browser dropped it. Ported
+  Blazor's deferred value (BrowserRenderer `tryApplyValueProperty` / `insertElement`): an input / select / textarea keeps the value it
+  was given and takes it again once the element and its subtree are in; an `<option>` inserted or re-valued selects itself when its
+  `<select>` was waiting for its value (an option added and selected in the same render). `<option value>` is an attribute; `value`
+  on any other element (`<button>`, `<li>`, ...) is an attribute, as in Blazor (it was set as a property). Not ported: `<select
+  multiple>` bound to an array, input value normalization (date / time). Tests `ValuePropertyTests` (5; the two `<select>` cases fail
+  without the fix).
+
 ## 2.2.6 - 2026-12-02 - SpawnDev.SpawnJS 3.0.13
 
 - Depends on SpawnDev.SpawnJS 3.0.13 (was 3.0.12). No code change.

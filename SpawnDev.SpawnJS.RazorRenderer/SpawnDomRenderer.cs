@@ -839,7 +839,12 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
             && string.Equals(tagName, "foreignObject", StringComparison.Ordinal)
                 ? ElementNamespace.Html
                 : elementNs;
-        var newElement = new LogicalElement { Node = dom, ChildNamespace = childNs };
+        var newElement = new LogicalElement
+        {
+            Node = dom,
+            ChildNamespace = childNs,
+            TagName = elementNs == ElementNamespace.Html ? tagName : null,
+        };
 
         var inserted = false;
         var descendantsEndIndexExcl = frameIndex + SubtreeLength(frame);
@@ -861,6 +866,15 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
         }
 
         if (!inserted) InsertLogicalChild(newElement, parent, childIndex);
+
+        // The element and its whole subtree are in place: apply a deferred 'value' (Blazor's BrowserRenderer.insertElement).
+        //   <option>: its <select> may be waiting for exactly this option (a value set before the option existed).
+        //   <select>: its options are in now (also when they came as one markup block), so the value can match one.
+        //   <input>:  after every attribute, so a range input's own min/max are in place before its value.
+        if (newElement.IsTag("option"))
+            TrySetSelectValueFromOption(newElement);
+        else if (newElement.HasDeferredValue)
+            SetValueProperty(newElement, newElement.DeferredValue);
     }
 
     void InsertText(LogicalElement parent, int childIndex, RenderTreeFrame textFrame)
@@ -1054,20 +1068,47 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
 
     /// <summary>
     /// Applies attributes that must be set as live DOM <em>properties</em> rather than markup attributes
-    /// (so <c>@bind</c> reflects visually and reads back correctly). Mirrors Blazor's DomSpecialPropertyUtil
-    /// for the common cases via typed SpawnJS wrappers.
+    /// (so <c>@bind</c> reflects visually and reads back correctly). Mirrors Blazor's BrowserRenderer
+    /// (<c>tryApplyValueProperty</c> / <c>tryApplyCheckedProperty</c>).
     /// </summary>
-    // TODO(rule2): select/textarea/option coverage needs HTMLSelectElement/HTMLTextAreaElement/HTMLOptionElement
-    // wrappers added to SpawnJS; HTMLInputElement covers input value/checked today.
+    /// <remarks>
+    /// <para><b>value</b>, as in Blazor:</para>
+    /// <list type="bullet">
+    /// <item><c>input</c> / <c>select</c> / <c>textarea</c>: the live <c>value</c> property, set now AND kept
+    /// (<see cref="LogicalElement.DeferredValue"/>) to be set again when the element is complete. A <c>select</c>
+    /// receives its value before its options exist (attributes are applied before children are inserted), and the
+    /// browser drops a value no option matches: without this a bound <c>select</c> showed its first option on the
+    /// first render (Lore, SpawnGen Studio, 2026-12-10).</item>
+    /// <item><c>option</c>: the <c>value</c> attribute, then the <c>select</c> it belongs to takes it if it was
+    /// waiting for it (an option's value changed in the same render as the select's).</item>
+    /// <item>any other element: an ordinary attribute (<c>&lt;button value&gt;</c>, <c>&lt;li value&gt;</c>, ...).</item>
+    /// </list>
+    /// <para>Not ported: <c>&lt;select multiple&gt;</c> bound to an array, and Blazor's input value normalization
+    /// (date / time formats). The property is set through the <see cref="HTMLInputElement"/> wrapper, the same
+    /// JS property on all three elements, until SpawnJS has select / textarea / option wrappers.</para>
+    /// </remarks>
     bool TryApplySpecialProperty(LogicalElement element, string name, object? value)
     {
         switch (name)
         {
             case "value":
                 {
-                    using var input = element.Node.JSRefAs<HTMLInputElement>();
-                    input.Value = value as string ?? value?.ToString() ?? "";
-                    return true;
+                    var text = value is null ? null : value as string ?? value.ToString();
+                    if (element.IsTag("option"))
+                    {
+                        var option = (Element)element.Node;
+                        if (text is null) option.RemoveAttribute("value"); else option.SetAttribute("value", text);
+                        TrySetSelectValueFromOption(element);
+                        return true;
+                    }
+                    if (element.IsTag("input") || element.IsTag("select") || element.IsTag("textarea"))
+                    {
+                        element.DeferredValue = text;
+                        element.HasDeferredValue = true;
+                        SetValueProperty(element, text);
+                        return true;
+                    }
+                    return false;
                 }
             case "checked":
                 {
@@ -1078,6 +1119,30 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
             default:
                 return false;
         }
+    }
+
+    static void SetValueProperty(LogicalElement element, string? value)
+    {
+        using var target = element.Node.JSRefAs<HTMLInputElement>();
+        target.Value = value ?? "";
+    }
+
+    /// <summary>
+    /// An <c>&lt;option&gt;</c> was inserted or its value changed: when the <c>&lt;select&gt;</c> it belongs to is
+    /// waiting for this value (Blazor's <c>trySetSelectValueFromOptionElement</c>), select it now. An option not yet in
+    /// the tree has no select; this runs again once it is inserted.
+    /// </summary>
+    static void TrySetSelectValueFromOption(LogicalElement option)
+    {
+        var select = option.Parent;
+        while (select is not null && !select.IsTag("select")) select = select.Parent;
+        if (select is null || !select.HasDeferredValue || select.DeferredValue is null) return;
+        string optionValue;
+        using (var o = option.Node.JSRefAs<HTMLInputElement>()) optionValue = o.Value ?? "";   // an option without a value attribute is valued by its text
+        if (!string.Equals(select.DeferredValue, optionValue, StringComparison.Ordinal)) return;
+        SetValueProperty(select, optionValue);
+        select.HasDeferredValue = false;
+        select.DeferredValue = null;
     }
 
     // ──────────────────────────────────────────────────────── events ──
