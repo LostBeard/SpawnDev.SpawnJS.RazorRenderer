@@ -1,0 +1,35 @@
+@* StateHasChanged() straight from a native SpawnJS event callback, as Blazor code commonly does (Lore, SpawnGen Studio: a
+   canvas pointer handler, a drop handler). Under the default dispatcher this threw "The current thread is not associated
+   with the Dispatcher"; Blazor WebAssembly's dispatcher never throws there. *@
+@using SpawnDev.SpawnJS
+@using SpawnDev.SpawnJS.JSObjects
+@using SpawnDev.SpawnJS.RazorRenderer
+@implements IDisposable
+<div data-native @ref="_el">native</div>
+<span data-native-count>@Count</span>
+
+@code {
+    ElementReference _el;
+    int Count;
+    Callback? _callback;
+    HTMLElement? _node;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender) return;
+        _node = _el.AsElement<HTMLElement>();
+        _callback = Callback.Create<Event>(_ =>
+        {
+            Count++;
+            StateHasChanged();
+        });
+        _node!.AddEventListener("native-ping", _callback);
+    }
+
+    public void Dispose()
+    {
+        if (_node is not null && _callback is not null) _node.RemoveEventListener("native-ping", _callback);
+        _callback?.Dispose();
+        _node?.Dispose();
+    }
+}

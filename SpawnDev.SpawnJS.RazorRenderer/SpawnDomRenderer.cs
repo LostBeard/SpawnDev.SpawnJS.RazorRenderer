@@ -75,7 +75,12 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
 
     readonly SpawnJSRuntime _js;
     readonly Document _document;
-    readonly Dispatcher _dispatcher = Dispatcher.CreateDefault();
+    // Blazor WebAssembly's choice: one thread (the browser runtime has no SynchronizationContext unless it is the
+    // multithreaded build) = an inline dispatcher whose CheckAccess is always true, so StateHasChanged() from a native JS
+    // callback works; anything else (desktop, threaded WASM) keeps the default synchronization-context dispatcher.
+    readonly Dispatcher _dispatcher = OperatingSystem.IsBrowser() && SynchronizationContext.Current is null
+        ? new SingleThreadDispatcher()
+        : Dispatcher.CreateDefault();
 
     /// <summary>Maps a Blazor component id to the logical element it renders into.</summary>
     readonly Dictionary<int, LogicalElement> _componentLocations = new();

@@ -159,6 +159,32 @@ namespace RazorRendererTests
             Assert.NotNull(app, "the component did not render into the host");
         }
 
+        /// <summary>
+        /// StateHasChanged() from a native SpawnJS event callback re-renders, as under Blazor WebAssembly (single-threaded:
+        /// an inline dispatcher). It threw "The current thread is not associated with the Dispatcher" (Lore).
+        /// </summary>
+        [RendererTest]
+        public async Task StateHasChangedFromANativeCallbackTest()
+        {
+            HostCapabilities.RequireBrowser();
+            var host = NewHost();
+            var mappings = NewMappings();
+            mappings.Add<NativeCallbackBox>(host);
+            var r = NewRenderer(mappings);
+            await r.Ready;
+            var ok = await WaitForAsync(() => TextOf(host, "[data-native-count]") == "0");
+            Assert.True(ok, "NativeCallbackBox did not render");
+            using (var target = host.QuerySelector<HTMLElement>("[data-native]"))
+            {
+                await Task.Delay(50);   // OnAfterRender registered the native listener
+                using var ev = new Event("native-ping");
+                target!.DispatchEvent(ev);
+                target.DispatchEvent(ev);
+            }
+            ok = await WaitForAsync(() => TextOf(host, "[data-native-count]") == "2");
+            Assert.True(ok, $"StateHasChanged() from a native callback did not re-render (count '{TextOf(host, "[data-native-count]")}')");
+        }
+
         /// <summary>A &lt;script&gt; inside markup runs once, with its attributes.</summary>
         [RendererTest]
         public async Task ScriptInMarkupRunsTest()

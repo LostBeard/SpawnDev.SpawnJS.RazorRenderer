@@ -34,6 +34,12 @@ All notable changes to SpawnDev.SpawnJS.RazorRenderer and SpawnDev.SpawnJS.Razor
 - **FIX: mounting into an element appended after its existing content**; it replaces it, as Blazor does (Lore: a "Loading..."
   placeholder in `<div id="app">` stayed above the Studio and moved every element down 27 px). A shadow root mount is not cleared
   (it holds only the renderer's stylesheet links). Test `MountReplacesTheHostsExistingContentTest` (fails without the fix). Suite 72/0.
+- **FIX: `StateHasChanged()` from a native SpawnJS event callback threw** "The current thread is not associated with the
+  Dispatcher" (Lore: a canvas pointer handler, a drop handler; SpawnGen routed 50 calls through InvokeAsync). Blazor WebAssembly
+  uses an inline dispatcher on the single-threaded runtime (`NullDispatcher`); the renderer now does the same when it is created
+  in the browser with no SynchronizationContext (Blazor's own test), and keeps `Dispatcher.CreateDefault()` elsewhere. A throwing
+  work item gives a faulted task rather than throwing into a JS callback (which would exit the runtime). Test
+  `StateHasChangedFromANativeCallbackTest` (fails with Lore's error without the fix). Suite 73/0.
 
 ## 2.2.6 - 2026-12-02 - SpawnDev.SpawnJS 3.0.13
 
