@@ -1,0 +1,53 @@
+@* Blazor-renderer parity cases (ParityTests): <select multiple> bound to an array (with `multiple` before and after
+   @bind), time / datetime-local value formats, a radio's change value, focus kept through a keyed reorder, and a
+   <script> inside markup. *@
+<div data-parity>
+    <select data-multi multiple @bind="Selected">
+        <option value="a">a</option>
+        <option value="b">b</option>
+        <option value="c">c</option>
+        <option value="d">d</option>
+    </select>
+    <span data-multi-echo>@string.Join(",", Selected)</span>
+
+    <select data-multi-late @bind="SelectedLate" multiple>
+        @foreach (var o in new[] { "w", "x", "y", "z" })
+        {
+            <option value="@o">@o</option>
+        }
+    </select>
+
+    <input data-time type="time" @bind="Time" />
+    <span data-time-echo>@Time.ToString("HH:mm:ss")</span>
+    <input data-dtl type="datetime-local" @bind="When" />
+    <span data-dtl-echo>@When.ToString("yyyy-MM-ddTHH:mm:ss")</span>
+
+    <input data-radio type="radio" name="parity-r" value="x" @onchange="e => Picked = e.Value?.ToString() ?? string.Empty" />
+    <span data-radio-echo>@Picked</span>
+
+    <div data-rows>
+        @foreach (var row in Rows)
+        {
+            <input @key="row" data-row="@row" @oninput="Rotate" />
+        }
+    </div>
+
+    @((MarkupString)"<span data-markup-script>m</span><script data-from-markup=\"yes\">window.__rrMarkupScriptRuns = (window.__rrMarkupScriptRuns || 0) + 1;</script>")
+</div>
+
+@code {
+    string[] Selected = new[] { "b", "c" };
+    string[] SelectedLate = new[] { "x", "z" };
+    TimeOnly Time = new(13, 45, 0);
+    DateTime When = new(2026, 12, 10, 9, 30, 0);
+    string Picked = "";
+    readonly List<string> Rows = new() { "A", "B", "C" };
+
+    // the first row moves to the end: the focused row is moved in the DOM under the cursor
+    void Rotate()
+    {
+        var first = Rows[0];
+        Rows.RemoveAt(0);
+        Rows.Add(first);
+    }
+}

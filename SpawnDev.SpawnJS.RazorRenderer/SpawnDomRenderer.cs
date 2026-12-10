@@ -643,7 +643,62 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
             if (element.Node is Comment comment) comment.TextContent = "!";
         }
 
-        ApplyEdits(componentId, element, 0, edits, frames);
+        // Blazor's updateComponent: an edit that moves or removes nodes can take focus away from the element that had
+        // it (a keyed row reordered under the cursor), so the focused element of this component's root (document or
+        // shadow root) is focused again when the edits moved it. Only edits that move or remove nodes can do that, so
+        // an update of text or attributes (every keystroke) costs no interop here.
+        Node? root = null;
+        Element? focusedBefore = null;
+        if (MayMoveNodes(edits))
+        {
+            root = element.Node.GetRootNode();
+            focusedBefore = ActiveElementOf(root);
+        }
+        try
+        {
+            ApplyEdits(componentId, element, 0, edits, frames);
+            if (focusedBefore is not null && root is not null)
+            {
+                using var focusedAfter = ActiveElementOf(root);
+                if (focusedAfter is null || !focusedAfter.IsSameNode(focusedBefore))
+                {
+                    using var again = focusedBefore.JSRefAs<HTMLElement>();
+                    again.Focus();
+                }
+            }
+        }
+        finally
+        {
+            focusedBefore?.Dispose();
+            root?.Dispose();
+        }
+    }
+
+    static bool MayMoveNodes(ArrayBuilderSegment<RenderTreeEdit> edits)
+    {
+        for (var i = 0; i < edits.Count; i++)
+        {
+            switch (edits[i].Type)
+            {
+                case RenderTreeEditType.PrependFrame:
+                case RenderTreeEditType.RemoveFrame:
+                case RenderTreeEditType.PermutationListEntry:
+                case RenderTreeEditType.UpdateMarkup:
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>The focused element of a document or shadow root, or null.</summary>
+    static Element? ActiveElementOf(Node root)
+    {
+        switch (root.NodeType)
+        {
+            case 9: { using var document = root.JSRefAs<Document>(); return document.ActiveElement; }      // DOCUMENT_NODE
+            case 11: { using var shadow = root.JSRefAs<ShadowRoot>(); return shadow.ActiveElement; }       // DOCUMENT_FRAGMENT_NODE (a shadow root)
+            default: return null;                                                                         // detached: nothing focused here
+        }
     }
 
     // ─────────────────────────────────────────────────────── applyEdits ──
@@ -874,7 +929,7 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
         if (newElement.IsTag("option"))
             TrySetSelectValueFromOption(newElement);
         else if (newElement.HasDeferredValue)
-            SetValueProperty(newElement, newElement.DeferredValue);
+            ApplyElementValue(newElement, newElement.DeferredValue);
     }
 
     void InsertText(LogicalElement parent, int childIndex, RenderTreeFrame textFrame)
@@ -935,8 +990,44 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
         using var template = _document.CreateElement<HTMLTemplateElement>("template");
         SetMarkup(template, markupFrame.MarkupContent);
         using var content = template.Content;
+        ActivateScripts(content, markupFrame.MarkupContent);
         AdoptParsedChildren(content, container);
     }
+
+    /// <summary>
+    /// Blazor's <c>insertMarkup</c>: a <c>&lt;script&gt;</c> parsed through a template is inert, so each one is replaced by
+    /// a new script element with the same text and attributes, which the browser runs when it is inserted. On a page that
+    /// enforces Trusted Types the scripts stay inert: running them there would need a createScript policy, which would
+    /// defeat the page's protection (Blazor's own code would throw there).
+    /// </summary>
+    void ActivateScripts(DocumentFragment content, string markup)
+    {
+        if (_markupScriptsBlocked || markup.IndexOf("<script", StringComparison.OrdinalIgnoreCase) < 0) return;   // no interop without one
+        using var scripts = content.QuerySelectorAll<HTMLScriptElement>("script");
+        var count = scripts.Length;
+        for (var i = 0; i < count; i++)
+        {
+            using var inert = scripts.Item(i);
+            using var live = _document.CreateElement<HTMLScriptElement>("script");
+            // ⚠️ A page ENFORCING Trusted Types refuses a plain string here (TypeError). Chrome exposes window.trustedTypes
+            // on every page, enforced or not, so support cannot tell; the assignment itself is the test. Refused: this
+            // and every later markup script stay inert (logged once), instead of widening the page's policy to scripts.
+            try { live.TextContent = inert.TextContent; }
+            catch (Exception ex)
+            {
+                _markupScriptsBlocked = true;
+                Console.WriteLine($"SpawnDomRenderer: <script> elements in markup stay inert on this page (Trusted Types refused their text): {ex.Message}");
+                return;
+            }
+            foreach (var name in inert.GetAttributeNames())
+                live.SetAttribute(name, inert.GetAttribute(name) ?? "");
+            using var parent = inert.ParentNode;
+            using var replaced = parent!.ReplaceChild(live, inert);
+        }
+    }
+
+    /// <summary>Set once a Trusted Types enforcing page refused a markup script's text (see <see cref="ActivateScripts"/>).</summary>
+    bool _markupScriptsBlocked;
 
     /// <summary>
     /// Moves every parsed node out of <paramref name="parsed"/> and into <paramref name="container"/> as
@@ -1083,9 +1174,12 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
     /// waiting for it (an option's value changed in the same render as the select's).</item>
     /// <item>any other element: an ordinary attribute (<c>&lt;button value&gt;</c>, <c>&lt;li value&gt;</c>, ...).</item>
     /// </list>
-    /// <para>Not ported: <c>&lt;select multiple&gt;</c> bound to an array, and Blazor's input value normalization
-    /// (date / time formats). The property is set through the <see cref="HTMLInputElement"/> wrapper, the same
-    /// JS property on all three elements, until SpawnJS has select / textarea / option wrappers.</para>
+    /// <para>A <c>&lt;select multiple&gt;</c> takes its value as a JSON array (what <c>@bind</c> to an array produces)
+    /// and selects each option whose value is in it; whether the select is multiple is read from the live element
+    /// each time the value is applied, so a <c>multiple</c> attribute after <c>@bind</c> in the markup is honoured (Blazor
+    /// decides when the value attribute is applied). An <c>&lt;input type="time"&gt;</c> /
+    /// <c>"datetime-local"</c> drops zero seconds as Blazor does (<c>normalizeInputValue</c>).</para>
+    /// <para><b>checked</b>: the live property on an <c>&lt;input&gt;</c>; an attribute on anything else, as in Blazor.</para>
     /// </remarks>
     bool TryApplySpecialProperty(LogicalElement element, string name, object? value)
     {
@@ -1103,15 +1197,17 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
                     }
                     if (element.IsTag("input") || element.IsTag("select") || element.IsTag("textarea"))
                     {
+                        if (text is not null && element.IsTag("input")) text = NormalizeInputValue(element, text);
                         element.DeferredValue = text;
                         element.HasDeferredValue = true;
-                        SetValueProperty(element, text);
+                        ApplyElementValue(element, text);
                         return true;
                     }
                     return false;
                 }
             case "checked":
                 {
+                    if (!element.IsTag("input")) return false;
                     using var input = element.Node.JSRefAs<HTMLInputElement>();
                     input.Checked = value is bool b ? b : value is not null;
                     return true;
@@ -1121,10 +1217,70 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
         }
     }
 
-    static void SetValueProperty(LogicalElement element, string? value)
+    /// <summary>Sets the live value of an input, select or textarea; a <c>&lt;select multiple&gt;</c> selects each option
+    /// whose value is in <paramref name="value"/> (a JSON array).</summary>
+    static void ApplyElementValue(LogicalElement element, string? value)
     {
-        using var target = element.Node.JSRefAs<HTMLInputElement>();
-        target.Value = value ?? "";
+        if (element.IsTag("select"))
+        {
+            using var select = element.Node.JSRefAs<HTMLSelectElement>();
+            if (!select.Multiple) { select.Value = value ?? ""; return; }
+            var wanted = ParseMultipleValue(value);
+            using var options = select.Options;
+            var count = options.Length;
+            for (var i = 0; i < count; i++)
+            {
+                using var option = options.Item<HTMLOptionElement>(i);
+                if (option is not null) option.Selected = wanted.Contains(option.Value);
+            }
+            return;
+        }
+        if (element.IsTag("textarea"))
+        {
+            using var textarea = element.Node.JSRefAs<HTMLTextAreaElement>();
+            textarea.Value = value ?? "";
+            return;
+        }
+        using var input = element.Node.JSRefAs<HTMLInputElement>();
+        input.Value = value ?? "";
+    }
+
+    /// <summary>
+    /// The values of a <c>&lt;select multiple&gt;</c>'s bound value: a JSON array (strings, or numbers bound from an
+    /// int[] etc., compared by their text), or a single plain value when it is not an array.
+    /// </summary>
+    internal static HashSet<string> ParseMultipleValue(string? value)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(value)) return set;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(value);
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var item in doc.RootElement.EnumerateArray())
+                    set.Add(item.ValueKind == System.Text.Json.JsonValueKind.String ? item.GetString()! : item.GetRawText());
+                return set;
+            }
+        }
+        catch (System.Text.Json.JsonException) { }
+        set.Add(value);
+        return set;
+    }
+
+    /// <summary>
+    /// Blazor's <c>normalizeInputValue</c>: a time "HH:mm:ss" / datetime-local "yyyy-MM-ddTHH:mm:ss" drops its seconds
+    /// when they are zero or the input has no <c>step</c> (an input without one shows minutes only).
+    /// </summary>
+    static string NormalizeInputValue(LogicalElement element, string value)
+    {
+        if (value.Length != 8 && value.Length != 19) return value;   // only these two shapes can change: no interop otherwise
+        var el = (Element)element.Node;
+        var type = el.GetAttribute("type");
+        var keepLength = type switch { "time" => 8, "datetime-local" => 19, _ => 0 };
+        if (keepLength == 0 || value.Length != keepLength) return value;
+        if (!value.EndsWith("00", StringComparison.Ordinal) && el.HasAttribute("step")) return value;
+        return value.Substring(0, keepLength - 3);
     }
 
     /// <summary>
@@ -1136,11 +1292,18 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
     {
         var select = option.Parent;
         while (select is not null && !select.IsTag("select")) select = select.Parent;
-        if (select is null || !select.HasDeferredValue || select.DeferredValue is null) return;
-        string optionValue;
-        using (var o = option.Node.JSRefAs<HTMLInputElement>()) optionValue = o.Value ?? "";   // an option without a value attribute is valued by its text
-        if (!string.Equals(select.DeferredValue, optionValue, StringComparison.Ordinal)) return;
-        SetValueProperty(select, optionValue);
+        if (select is null || !select.HasDeferredValue) return;
+        using var selectEl = select.Node.JSRefAs<HTMLSelectElement>();
+        using var optionEl = option.Node.JSRefAs<HTMLOptionElement>();
+        var optionValue = optionEl.Value ?? "";   // an option without a value attribute is valued by its text
+        if (selectEl.Multiple)
+        {
+            // as Blazor: each option takes its own selected state from the array; the select keeps it for later options
+            optionEl.Selected = ParseMultipleValue(select.DeferredValue).Contains(optionValue);
+            return;
+        }
+        if (select.DeferredValue is null || !string.Equals(select.DeferredValue, optionValue, StringComparison.Ordinal)) return;
+        selectEl.Value = optionValue;
         select.HasDeferredValue = false;
         select.DeferredValue = null;
     }

@@ -151,13 +151,20 @@ nothing** - the app compiles cleanly, boots, and renders. Make sure the project 
 - `@key` reorders and removals with a verified 1:1 component-to-element lifetime
 - Mounting into a plain element or an open/closed shadow root
 
-`value` on `<input>`, `<select>` and `<textarea>` is the live property, kept and applied again once the element is
-complete (a `<select>` gets its value before its `<option>`s exist), and an `<option>` added or re-valued selects
-itself when its `<select>` was waiting for it, as in Blazor's renderer (2.2.7).
+Ported from Blazor's renderer (2.2.7):
 
-Not yet ported from Blazor's renderer (contributions welcome): `<select multiple>` bound to an array, input value
-normalization (date / time formats), cross-render active-element focus preservation, `<script>` execution inside
-markup, and event delegation (listeners are currently per element, which is correct but not yet optimized).
+- `value` on `<input>`, `<select>` and `<textarea>` is the live property, kept and applied again once the element is
+  complete (a `<select>` gets its value before its `<option>`s exist); an `<option>` added or re-valued selects itself
+  when its `<select>` was waiting for it.
+- `<select multiple>` bound to an array (`@bind` to `string[]`, `int[]`, ...), also when `multiple` comes after `@bind`;
+  its change event carries the selected values as a `string[]`.
+- `time` / `datetime-local` values in Blazor's formats (zero seconds dropped on write, added on read); `checked` only on
+  `<input>`; a radio's change event carries its value.
+- The focused element keeps focus when an update moves it (a keyed reorder), in the document or a shadow root.
+- A `<script>` inside markup (`MarkupString`) runs, with its attributes; it stays inert on a page that enforces Trusted
+  Types.
+
+Not ported: event delegation (listeners are per element: correct, one registration per element with a handler).
 
 ## Requirements
 

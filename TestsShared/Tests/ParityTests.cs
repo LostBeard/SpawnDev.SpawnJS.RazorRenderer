@@ -1,0 +1,148 @@
+using SpawnDev.SpawnJS.JSObjects;
+using RazorRendererTests.Components;
+
+namespace RazorRendererTests
+{
+    /// <summary>
+    /// Behaviour ported from Blazor's own renderer (BrowserRenderer + its change event args, .NET 10), TJ 2026-12-10:
+    /// "If you see other missing features or issues in RazorRenderer ... we should implement them".
+    /// </summary>
+    public class ParityTests : RendererTestBase
+    {
+        public ParityTests(IServiceProvider services) : base(services) { }
+
+        async Task<Element> RenderAsync()
+        {
+            HostCapabilities.RequireBrowser();
+            var host = NewHost();
+            var mappings = NewMappings();
+            mappings.Add<ParityBox>(host);
+            var r = NewRenderer(mappings);
+            await r.Ready;
+            return host;
+        }
+
+        static string SelectedValues(Element host, string selector)
+        {
+            using var select = host.QuerySelector<HTMLSelectElement>(selector);
+            Assert.NotNull(select, $"{selector} not found");
+            using var selected = select!.SelectedOptions;
+            var values = new List<string>();
+            for (var i = 0; i < selected.Length; i++)
+            {
+                using var o = selected.Item<HTMLOptionElement>(i);
+                values.Add(o?.Value ?? "");
+            }
+            return string.Join(",", values);
+        }
+
+        string InputValue(Element host, string selector)
+        {
+            using var input = host.QuerySelector<HTMLInputElement>(selector);
+            Assert.NotNull(input, $"{selector} not found");
+            return input!.Value ?? "";
+        }
+
+        /// <summary>A &lt;select multiple&gt; bound to a string[] selects those options on the first render.</summary>
+        [RendererTest]
+        public async Task MultiSelectBindSelectsTheArrayTest()
+        {
+            var host = await RenderAsync();
+            Assert.Equal("b,c", SelectedValues(host, "[data-multi]"), "a <select multiple> bound to [b, c] must select b and c");
+        }
+
+        /// <summary>The same with `multiple` after @bind in the markup and the options from a loop.</summary>
+        [RendererTest]
+        public async Task MultiSelectWithMultipleAfterBindTest()
+        {
+            var host = await RenderAsync();
+            Assert.Equal("x,z", SelectedValues(host, "[data-multi-late]"), "`multiple` written after @bind must still select x and z");
+        }
+
+        /// <summary>Choosing options in a &lt;select multiple&gt; reads back as the array of selected values.</summary>
+        [RendererTest]
+        public async Task MultiSelectReadsBackAnArrayTest()
+        {
+            var host = await RenderAsync();
+            using (var select = host.QuerySelector<HTMLSelectElement>("[data-multi]"))
+            {
+                for (var i = 0; i < select!.Length; i++)
+                {
+                    using var o = select.Item(i);
+                    o!.Selected = o.Value is "a" or "d";
+                }
+                using var ev = new Event("change");
+                select.DispatchEvent(ev);
+            }
+            var ok = await WaitForAsync(() => TextOf(host, "[data-multi-echo]") == "a,d");
+            Assert.True(ok, $"@bind on a <select multiple> did not read back [a, d] (echo '{TextOf(host, "[data-multi-echo]")}')");
+        }
+
+        /// <summary>time / datetime-local: zero seconds dropped on write, added on read (Blazor's formats).</summary>
+        [RendererTest]
+        public async Task TimeAndDateTimeLocalFormatsTest()
+        {
+            var host = await RenderAsync();
+            Assert.Equal("13:45", InputValue(host, "[data-time]"), "a bound time input shows HH:mm when the seconds are zero");
+            Assert.Equal("2026-12-10T09:30", InputValue(host, "[data-dtl]"), "a bound datetime-local input shows minutes when the seconds are zero");
+
+            using (var input = host.QuerySelector<HTMLInputElement>("[data-time]"))
+            {
+                input!.Value = "14:30";
+                using var ev = new Event("change");
+                input.DispatchEvent(ev);
+            }
+            using (var input = host.QuerySelector<HTMLInputElement>("[data-dtl]"))
+            {
+                input!.Value = "2027-01-02T03:04";
+                using var ev = new Event("change");
+                input.DispatchEvent(ev);
+            }
+            var ok = await WaitForAsync(() => TextOf(host, "[data-time-echo]") == "14:30:00" && TextOf(host, "[data-dtl-echo]") == "2027-01-02T03:04:00");
+            Assert.True(ok, $"time / datetime-local did not read back (echo '{TextOf(host, "[data-time-echo]")}', '{TextOf(host, "[data-dtl-echo]")}')");
+        }
+
+        /// <summary>A radio's change event carries its value (it used to carry its checked state, true).</summary>
+        [RendererTest]
+        public async Task RadioChangeCarriesItsValueTest()
+        {
+            var host = await RenderAsync();
+            using (var radio = host.QuerySelector<HTMLInputElement>("[data-radio]"))
+                radio!.Click();
+            var ok = await WaitForAsync(() => TextOf(host, "[data-radio-echo]") == "x");
+            Assert.True(ok, $"a radio's change value must be its value 'x' (echo '{TextOf(host, "[data-radio-echo]")}')");
+        }
+
+        /// <summary>The focused input keeps focus when a keyed reorder moves it in the DOM.</summary>
+        [RendererTest]
+        public async Task FocusKeptThroughKeyedReorderTest()
+        {
+            var host = await RenderAsync();
+            using (var a = host.QuerySelector<HTMLInputElement>("[data-row='A']"))
+            {
+                a!.Focus();
+                using var ev = new Event("input");
+                a.DispatchEvent(ev);
+            }
+            var ok = await WaitForAsync(() =>
+            {
+                using var last = host.QuerySelector<HTMLElement>("[data-rows] > :last-child");
+                return last?.GetAttribute("data-row") == "A";
+            });
+            Assert.True(ok, "the keyed rows did not reorder");
+            using var active = Document.ActiveElement;
+            Assert.True(active?.GetAttribute("data-row") == "A", $"focus left the reordered input (active: '{active?.TagName}' data-row '{active?.GetAttribute("data-row")}')");
+        }
+
+        /// <summary>A &lt;script&gt; inside markup runs once, with its attributes.</summary>
+        [RendererTest]
+        public async Task ScriptInMarkupRunsTest()
+        {
+            JS.Set("__rrMarkupScriptRuns", 0);
+            var host = await RenderAsync();
+            Assert.Equal(1, JS.Get<int>("__rrMarkupScriptRuns"), "a <script> in markup must run exactly once");
+            using var script = host.QuerySelector<HTMLScriptElement>("script[data-from-markup='yes']");
+            Assert.NotNull(script, "the markup <script> lost its attributes");
+        }
+    }
+}

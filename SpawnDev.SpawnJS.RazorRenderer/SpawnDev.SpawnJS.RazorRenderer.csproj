@@ -38,7 +38,7 @@
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.10" />
-		<PackageReference Include="SpawnDev.SpawnJS" Version="3.0.13" />
+		<PackageReference Include="SpawnDev.SpawnJS" Version="3.0.14-local.2" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -258,14 +258,52 @@ internal static class WebEventArgsFactory
         };
     }
 
+    /// <summary>
+    /// Blazor's change / input event args: a date / time input's value normalized to what .NET parses (datetime-local and
+    /// time get their seconds), a <c>&lt;select multiple&gt;</c>'s selected values as a string[], a checkbox's checked
+    /// state, and every other element's value (a radio reports its value, not its checked state).
+    /// </summary>
     static ChangeEventArgs BuildChange(Event ev)
     {
         using var target = ev.Target;
         using var el = target.JSRefAs<HTMLElement>();
-        var type = el.GetAttribute("type");
+        var tag = el.TagName;
+        if (string.Equals(tag, "SELECT", StringComparison.OrdinalIgnoreCase))
+        {
+            using var select = target.JSRefAs<HTMLSelectElement>();
+            if (select.Type != "select-multiple") return new ChangeEventArgs { Value = select.Value };
+            using var selected = select.SelectedOptions;
+            var values = new string[selected.Length];
+            for (var i = 0; i < values.Length; i++)
+            {
+                using var option = selected.Item<HTMLOptionElement>(i);
+                values[i] = option?.Value ?? "";
+            }
+            return new ChangeEventArgs { Value = values };
+        }
+        if (string.Equals(tag, "TEXTAREA", StringComparison.OrdinalIgnoreCase))
+        {
+            using var textarea = target.JSRefAs<HTMLTextAreaElement>();
+            return new ChangeEventArgs { Value = textarea.Value };
+        }
         using var input = target.JSRefAs<HTMLInputElement>();
-        object? value = type is "checkbox" or "radio" ? input.Checked : input.Value;
-        return new ChangeEventArgs { Value = value };
+        switch (el.GetAttribute("type"))
+        {
+            case "checkbox":
+                return new ChangeEventArgs { Value = input.Checked };
+            case "datetime-local":
+                {
+                    var v = input.Value ?? "";
+                    return new ChangeEventArgs { Value = v.Length == 16 ? v + ":00" : v };
+                }
+            case "time":
+                {
+                    var v = input.Value ?? "";
+                    return new ChangeEventArgs { Value = v.Length == 5 ? v + ":00" : v };
+                }
+            default:
+                return new ChangeEventArgs { Value = input.Value };
+        }
     }
 
     // 'load' / 'error' on an <img> or <script> are plain Events, not ProgressEvent / ErrorEvent: the members those

@@ -12,6 +12,19 @@ All notable changes to SpawnDev.SpawnJS.RazorRenderer and SpawnDev.SpawnJS.Razor
   on any other element (`<button>`, `<li>`, ...) is an attribute, as in Blazor (it was set as a property). Not ported: `<select
   multiple>` bound to an array, input value normalization (date / time). Tests `ValuePropertyTests` (5; the two `<select>` cases fail
   without the fix).
+- **NEW (Blazor renderer parity, TJ: "implement other missing features while we are working on it")**, all in `ParityTests` (7, every
+  one fails without its change):
+  - `<select multiple>` bound to an array selects those options (also with `multiple` after `@bind`, decided from the live element
+    each time, where Blazor decides once), and its change event carries the selected values as a `string[]`.
+  - `time` / `datetime-local`: zero seconds dropped when the value is written (`normalizeInputValue`), added when read.
+  - **FIX: a radio's change event carried `true`** (its checked state); it carries its value, as in Blazor. `checked` is a
+    property on `<input>` only, an attribute elsewhere.
+  - The focused element keeps focus when an update moves it (a keyed reorder took focus to `<body>`), in the document or a shadow
+    root. Only updates that insert, remove or move nodes check (no interop for a text or attribute update).
+  - A `<script>` inside markup runs (replaced by a new script element with its text and attributes, as Blazor does); it stays inert
+    on a page that enforces Trusted Types (the refused assignment is the test: Chrome exposes `trustedTypes` everywhere).
+  - Typed SpawnJS wrappers throughout (`HTMLSelectElement`, `HTMLOptionElement`, `HTMLTextAreaElement`); depends on SpawnDev.SpawnJS
+    3.0.14 (those wrappers, `ShadowRoot.ActiveElement`, `Element.GetAttributeNames`). Suite 69/0.
 
 ## 2.2.6 - 2026-12-02 - SpawnDev.SpawnJS 3.0.13
 
