@@ -641,6 +641,16 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
         {
             EmptyLogicalElement(element);
             if (element.Node is Comment comment) comment.TextContent = "!";
+            // A root mounted into an ELEMENT replaces what the element held, as Blazor's renderer does (it adopts the
+            // host's existing nodes as logical children at attach and empties them here): the usual
+            // <div id="app"><div class="boot">Loading...</div></div> placeholder stayed above the app and pushed it down
+            // (Lore, SpawnGen Studio: every coordinate-based UI drive missed by 27 px). A SHADOW ROOT is not cleared: the
+            // mount creates it and it holds only the renderer's shared stylesheet links (MountRootComponentAsync).
+            if (element.Parent is null && element.Node.NodeType == 1)   // ELEMENT_NODE
+            {
+                using var host = element.Node.JSRefAs<Element>();
+                host.ReplaceChildren();
+            }
         }
 
         // Blazor's updateComponent: an edit that moves or removes nodes can take focus away from the element that had
@@ -1424,15 +1434,12 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
 
         var siblings = parent.Children;
 
-        // Prune siblings whose physical node has been removed out-of-band.
-        for (var i = siblings.Count - 1; i >= 0; i--)
-        {
-            if (siblings[i].Node.ParentNode is null)
-            {
-                siblings.RemoveAt(i);
-                if (i < childIndex) childIndex--;
-            }
-        }
+        // 🔴 NO PASS OVER THE SIBLINGS HERE. This used to "prune siblings whose node was removed out-of-band" by reading
+        // every sibling's ParentNode on every insert: one JS crossing and one undisposed wrapper per sibling, so inserting
+        // n children cost O(n^2) crossings and wrappers. MEASURED (2026-12-10, ListenerCostTests): first render of 100 /
+        // 200 / 400 rows took 118 / 430 / 1510 ms, and 2000 rows exhausted the heap ("Garbage collector could not allocate
+        // 155141160u bytes of memory for finalize-ready"). Blazor's renderer does not guard against foreign DOM removal
+        // either; a reference node detached out of band falls back to an append (MoveRangeBefore).
 
         // The physical range to move: a populated container spans [comment .. last descendant]; anything
         // else (the common freshly-created node) is a single node.
@@ -1444,7 +1451,8 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
         if (childIndex < siblings.Count)
         {
             var refNode = siblings[childIndex].Node;
-            MoveRangeBefore(firstNode, lastNode, refNode);
+            if (!MoveRangeBefore(firstNode, lastNode, refNode))
+                AppendRange(firstNode, lastNode, parent);   // the reference node was removed by something else
             siblings.Insert(childIndex, child);
         }
         else
@@ -1530,9 +1538,17 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
         return index >= 0 && index + 1 < siblings.Count ? siblings[index + 1] : null;
     }
 
-    void MoveRangeBefore(Node first, Node last, Node refNode)
+    /// <summary>Moves the DOM range [first..last] before <paramref name="refNode"/>; false when the reference node has no
+    /// parent (removed out of band). A single node (the common case) costs one crossing and no sibling walk.</summary>
+    bool MoveRangeBefore(Node first, Node last, Node refNode)
     {
-        var parentDom = refNode.ParentNode!;
+        using var parentDom = refNode.ParentNode;
+        if (parentDom is null) return false;
+        if (ReferenceEquals(first, last))
+        {
+            parentDom.InsertBefore(first, refNode);
+            return true;
+        }
         var current = first;
         while (current is not null)
         {
@@ -1541,10 +1557,16 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
             if (current.IsSameNode(last)) break;
             current = next;
         }
+        return true;
     }
 
     void AppendRange(Node first, Node last, LogicalElement parent)
     {
+        if (ReferenceEquals(first, last))
+        {
+            AppendDomNode(first, parent);   // a single node: no NextSibling / IsSameNode crossings
+            return;
+        }
         var current = first;
         while (current is not null)
         {
@@ -1567,7 +1589,8 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
             if (nextSibling is not null)
             {
                 var refNode = nextSibling.Node;
-                refNode.ParentNode!.InsertBefore(child, refNode);
+                using var refParent = refNode.ParentNode;
+                refParent!.InsertBefore(child, refNode);
             }
             else
             {

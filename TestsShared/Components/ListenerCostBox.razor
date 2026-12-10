@@ -1,0 +1,23 @@
+@* ListenerCostTests: N rows, each with or without an @onclick, to measure what a per-element listener costs a render. *@
+<div data-listener-cost>
+    @for (var i = 0; i < Count; i++)
+    {
+        var n = i;
+        if (WithHandlers)
+        {
+            <div class="row" @onclick="() => Clicked = n">@n @Generation</div>
+        }
+        else
+        {
+            <div class="row">@n @Generation</div>
+        }
+    }
+    <span data-clicked>@Clicked</span>
+</div>
+
+@code {
+    [Parameter] public int Count { get; set; } = 2000;
+    [Parameter] public bool WithHandlers { get; set; }
+    [Parameter] public int Generation { get; set; }
+    int Clicked = -1;
+}

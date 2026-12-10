@@ -164,7 +164,10 @@ Ported from Blazor's renderer (2.2.7):
 - A `<script>` inside markup (`MarkupString`) runs, with its attributes; it stays inert on a page that enforces Trusted
   Types.
 
-Not ported: event delegation (listeners are per element: correct, one registration per element with a handler).
+- Mounting into an element replaces its existing content (a loading placeholder).
+
+Not ported: event delegation. Listeners are per element, which is correct; measured at ~33 us a row with a handler
+(`ListenerCostReportTest`), so delegation would not pay for itself.
 
 ## Requirements
 

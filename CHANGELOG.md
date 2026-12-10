@@ -25,6 +25,15 @@ All notable changes to SpawnDev.SpawnJS.RazorRenderer and SpawnDev.SpawnJS.Razor
     on a page that enforces Trusted Types (the refused assignment is the test: Chrome exposes `trustedTypes` everywhere).
   - Typed SpawnJS wrappers throughout (`HTMLSelectElement`, `HTMLOptionElement`, `HTMLTextAreaElement`); depends on SpawnDev.SpawnJS
     3.0.14 (those wrappers, `ShadowRoot.ActiveElement`, `Element.GetAttributeNames`). Suite 69/0.
+- **PERF FIX: inserting n siblings was O(n^2)**: every insert read every existing sibling's `ParentNode` ("prune nodes removed
+  out-of-band"), one JS crossing and one undisposed wrapper per sibling. First render of 100 / 400 rows: 118 / 1510 ms -> 22 / 80 ms;
+  2,000 rows exhausted the heap ("Garbage collector could not allocate 155141160u bytes of memory for finalize-ready") and now take
+  ~400 ms. Also no sibling walk for a single node (the common case) and the parent wrappers are disposed. A reference node removed
+  out of band falls back to an append. Gate `SiblingInsertIsLinearTest` (800 vs 100 rows: 7.6x; 49x with the old pass, fails above
+  20x); `ListenerCostReportTest` reports what per-element listeners cost (~33 us a row: event delegation is not worth porting).
+- **FIX: mounting into an element appended after its existing content**; it replaces it, as Blazor does (Lore: a "Loading..."
+  placeholder in `<div id="app">` stayed above the Studio and moved every element down 27 px). A shadow root mount is not cleared
+  (it holds only the renderer's stylesheet links). Test `MountReplacesTheHostsExistingContentTest` (fails without the fix). Suite 72/0.
 
 ## 2.2.6 - 2026-12-02 - SpawnDev.SpawnJS 3.0.13
 

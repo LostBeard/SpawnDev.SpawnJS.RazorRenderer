@@ -37,6 +37,7 @@ namespace RazorRendererTests
             typeof(MathMLNamespaceTests),
             typeof(ValuePropertyTests),
             typeof(ParityTests),
+            typeof(ListenerCostTests),
         };
 
         /// <summary>Milliseconds a test may run before it is reported as timed out. Overridable per test.</summary>

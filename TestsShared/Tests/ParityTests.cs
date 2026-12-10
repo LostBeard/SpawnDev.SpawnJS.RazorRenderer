@@ -134,6 +134,31 @@ namespace RazorRendererTests
             Assert.True(active?.GetAttribute("data-row") == "A", $"focus left the reordered input (active: '{active?.TagName}' data-row '{active?.GetAttribute("data-row")}')");
         }
 
+        /// <summary>
+        /// Mounting into an element replaces what it held (Blazor), e.g. a "Loading..." placeholder in &lt;div id="app"&gt;
+        /// (Lore: it stayed above the Studio and moved every element down 27 px).
+        /// </summary>
+        [RendererTest]
+        public async Task MountReplacesTheHostsExistingContentTest()
+        {
+            HostCapabilities.RequireBrowser();
+            var host = NewHost();
+            using (var placeholder = Document.CreateElement<HTMLDivElement>("div"))
+            {
+                placeholder.ClassName = "boot";
+                placeholder.TextContent = "Loading...";
+                host.Append(placeholder);
+            }
+            var mappings = NewMappings();
+            mappings.Add<ParityBox>(host);
+            var r = NewRenderer(mappings);
+            await r.Ready;
+            using var stale = host.QuerySelector<HTMLElement>(".boot");
+            Assert.True(stale is null, "the host's placeholder is still there after the first render");
+            using var app = host.QuerySelector<HTMLElement>("[data-parity]");
+            Assert.NotNull(app, "the component did not render into the host");
+        }
+
         /// <summary>A &lt;script&gt; inside markup runs once, with its attributes.</summary>
         [RendererTest]
         public async Task ScriptInMarkupRunsTest()
