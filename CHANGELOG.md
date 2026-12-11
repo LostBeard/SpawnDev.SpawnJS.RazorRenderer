@@ -2,6 +2,18 @@
 
 All notable changes to SpawnDev.SpawnJS.RazorRenderer and SpawnDev.SpawnJS.RazorUI.
 
+## RazorRenderer 2.2.8 - unreleased
+
+- **FIX: a `change` fired by removing an input was lost** (Lore, SpawnGen Studio: Enter-to-rename). When a handler's render
+  removes a focused input the user edited, the browser fires `change` on it during the removal, while it is still in the page;
+  Blazor WebAssembly delivers it to `@onchange`, RazorRenderer disposed the input's listeners first. Now the node leaves the
+  page before its listeners are disposed, and an event fired while a render batch is applied is dispatched right after the
+  batch with the handler id it fired with. Measured with trusted key presses in Chrome against stock Blazor: same events, same
+  order. Test `ChangeFiredByRemovingTheInputReachesItsHandlerTest`.
+- **FIX: the mount kept the caller's host wrapper**, so a caller that disposed it after mounting (`using var host = ...`) made
+  the next update that removed nodes throw a NullReferenceException (GetRootNode), leaving the renderer's tree out of step
+  with the DOM. The renderer now takes its own reference. Test `MountSurvivesTheCallerDisposingItsHostTest`.
+
 ## RazorRenderer 2.2.7 / RazorUI 2.2.7 - 2026-12-11 - Blazor renderer parity; SpawnDev.SpawnJS 3.0.14
 
 - RazorUI 2.2.7: on RazorRenderer 2.2.7 (it pinned 2.2.4). No change of its own.

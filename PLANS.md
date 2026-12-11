@@ -111,16 +111,12 @@ Legend: ✅ done · 🔜 in progress/next · ⬜ backlog
 5. Add to the demo (`RazorRendererDemo/App.razor`) once it looks right, for TJ to confirm.
 6. Update the Status table + Roadmap here. Commit (bugfix/feature increment = push-worthy, Rule 10).
 
-## Renderer: open parity item (Lore, 2026-12-11)
+## Renderer: keydown removes the input, its change was lost (Lore, 2026-12-11) - FIXED (unreleased 2.2.8)
 
-`<input @onchange @onkeydown>` whose Enter keydown handler removes the input: under Blazor WebAssembly the `change` that
-follows Enter still reaches `@onchange`; under RazorRenderer 2.2.7 it never does (SpawnGen tab rename, before e16b256;
-worked around there with @oninput + commit on Enter/blur). Likely cause: the inline dispatcher (2.2.7) applies the render
-during the keydown dispatch, so the input and its listener are gone before the browser's default action fires `change`.
-NOT verified. Plan: a Playwright repro with TRUSTED key presses (synthetic events never fire the default `change`) against
-RazorRenderer and a stock Blazor WASM page (SpawnDev.SpawnJS.WebWorkers.DemoBlazor); measure when Blazor applies the
-removal; match it. A microtask deferral would not help (microtasks run before the default action).
-Read so far (2026-12-11, Blazor 10.0 blazor.webassembly.js): Blazor's EventDelegator sends a DOM event to .NET with
-`invokeMethodAsync("DispatchEventAsync", ...)`, which calls the exported `BeginInvokeDotNet` synchronously from the listener.
-Whether the handler or its render then waits until the current JS task ends depends on .NET's WebAssemblyCallQueue /
-WebAssemblyRenderer.ProcessPendingRender, not in the bundle: measure it (repro above), do not infer it.
+Measured with trusted key presses (Playwright, Chrome 159) against stock Blazor WebAssembly 10 and RazorRenderer, same
+component: in BOTH the browser fires `change` while the Enter handler's render REMOVES the focused, edited input (during
+removeChild, input still in the page). Stock Blazor delivers it; 2.2.7 had disposed the input's listeners before removing
+it. The earlier guess (render during the keydown dispatch, before the default action) was wrong. Fix: remove the node
+first, queue events fired while a batch is applied, dispatch them after it with the handler id they fired with (the
+base renderer keeps disposed ids until UpdateDisplayAsync's task completes). Tests ChangeFiredByRemovingTheInput...,
+MountSurvivesTheCallerDisposingItsHost (the same repro found the mount kept the caller's host wrapper).

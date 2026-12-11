@@ -1,0 +1,19 @@
+@* An input whose Enter keydown handler removes it (SpawnGen's tab rename). Removing a focused input the user edited makes
+   the browser fire `change` on it during removeChild, while it is still in the page; Blazor WebAssembly delivers that
+   change to @onchange. RazorRenderer 2.2.7 disposed the input's listeners before removing it and lost the change. *@
+@if (_show)
+{
+    <input data-cor-input value="a" @onchange="e => _changed = e.Value?.ToString()" @onkeydown="OnKey" />
+}
+<span data-cor-changed>@(_changed ?? "none")</span>
+<span data-cor-shown>@(_show ? "shown" : "removed")</span>
+
+@code {
+    bool _show = true;
+    string? _changed;
+
+    void OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") _show = false;
+    }
+}

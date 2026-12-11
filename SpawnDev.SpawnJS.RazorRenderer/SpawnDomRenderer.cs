@@ -423,7 +423,11 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
     {
         return Dispatcher.InvokeAsync(async () =>
         {
-            var rootLogical = new LogicalElement { Node = host };
+            // The renderer takes its OWN reference to the host: it used to keep the caller's wrapper, so a caller that
+            // disposed it after mounting (`using var host = ...`) left the renderer a dead reference, and the next update
+            // that moved or removed nodes threw a NullReferenceException in GetRootNode (measured 2026-12-11). Same
+            // runtime type as the caller's, because the logical tree tests it (Element / DocumentFragment).
+            var rootLogical = new LogicalElement { Node = OwnReference(host) };
             var component = InstantiateComponent(componentType);
             var componentId = AssignRootComponentId(component);
             _componentLocations[componentId] = rootLogical;
@@ -432,6 +436,14 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
             return componentId;
         });
     }
+
+    static Node OwnReference(Node host) => host switch
+    {
+        ShadowRoot => host.JSRefAs<ShadowRoot>(),
+        DocumentFragment => host.JSRefAs<DocumentFragment>(),
+        Element => host.JSRefAs<Element>(),
+        _ => host.JSRefAs<Node>(),
+    };
 
     // ─────────────────────────────────────────────── element references ──
 
@@ -587,6 +599,39 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
     /// <inheritdoc/>
     protected override Task UpdateDisplayAsync(in RenderBatch renderBatch)
     {
+        _applyingBatch++;
+        try { ApplyBatch(renderBatch); }
+        finally { _applyingBatch--; }
+
+        // The DOM now reflects this batch - notify after-render subscribers (services can hook here).
+        var firstRender = !_hasRendered;
+        _hasRendered = true;
+        RaiseAfterRender(firstRender);
+
+        // Events the browser fired WHILE this batch was applied (removing a focused input with an edited value fires its
+        // `change` during removeChild): dispatched now that the batch is done, as Blazor WebAssembly queues a JS call that
+        // arrives during a render. The returned task keeps the base renderer from dropping the handler ids this batch
+        // disposed until they ran (it removes them when this task completes), so a removed element's handler still gets
+        // the event it fired while in the page (Blazor parity, measured: SpawnGen's Enter-to-rename input lost its change).
+        if (_eventsDuringBatch is null || _applyingBatch > 0) return Task.CompletedTask;
+        var queued = _eventsDuringBatch;
+        _eventsDuringBatch = null;
+        return DispatchEventsFiredDuringBatchAsync(queued);
+    }
+
+    int _applyingBatch;
+    List<(EventListenerRegistration Registration, ulong HandlerIdAtFire, EventArgs Args)>? _eventsDuringBatch;
+
+    async Task DispatchEventsFiredDuringBatchAsync(List<(EventListenerRegistration Registration, ulong HandlerIdAtFire, EventArgs Args)> queued)
+    {
+        // out of the render queue's call stack first: a dispatch renders, and the render that queued these is still unwinding
+        await Task.Yield();
+        foreach (var (registration, handlerIdAtFire, args) in queued)
+            await DispatchToComponentAsync(registration, args, handlerIdAtFire);
+    }
+
+    void ApplyBatch(in RenderBatch renderBatch)
+    {
         var frames = renderBatch.ReferenceFrames.Array;
 
         var updated = renderBatch.UpdatedComponents;
@@ -603,14 +648,8 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
         }
 
         // DisposedEventHandlerIDs need no action: our listeners are keyed by (element, eventName), are disposed when
-        // the element leaves the tree, and read their CURRENT handler id at dispatch time (DispatchToComponentAsync),
-        // so a handler id this batch disposed is never dispatched.
-
-        // The DOM now reflects this batch - notify after-render subscribers (services can hook here).
-        var firstRender = !_hasRendered;
-        _hasRendered = true;
-        RaiseAfterRender(firstRender);
-        return Task.CompletedTask;
+        // the element leaves the tree, and read their CURRENT handler id at dispatch time (DispatchToComponentAsync).
+        // The one exception, an event fired while this batch was applied, is dispatched by UpdateDisplayAsync.
     }
 
     void RaiseAfterRender(bool firstRender)
@@ -1382,10 +1421,16 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
         if (registration.StopPropagation) ev.StopPropagation();
         if (registration.HandlerId == 0) return;
         var args = WebEventArgsFactory.Create(eventName, ev);
+        if (_applyingBatch > 0)
+        {
+            // fired by a DOM change this renderer is making (see UpdateDisplayAsync): dispatching now would re-enter the render
+            (_eventsDuringBatch ??= new()).Add((registration, registration.HandlerId, args));
+            return;
+        }
         _ = DispatchToComponentAsync(registration, args);
     }
 
-    async Task DispatchToComponentAsync(EventListenerRegistration registration, EventArgs eventArgs)
+    async Task DispatchToComponentAsync(EventListenerRegistration registration, EventArgs eventArgs, ulong handlerIdIfRemoved = 0)
     {
         try
         {
@@ -1403,6 +1448,7 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
             await Dispatcher.InvokeAsync(() =>
             {
                 ulong handlerId = registration.HandlerId;
+                if (handlerId == 0) handlerId = handlerIdIfRemoved;   // fired while the batch that removed it was applied
                 return handlerId == 0 ? Task.CompletedTask : DispatchEventAsync(handlerId, fieldInfo: null, eventArgs: eventArgs);
             });
         }
@@ -1484,8 +1530,9 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
     /// </summary>
     void DetachSubtree(LogicalElement child)
     {
-        DisposeListeners(child);
-
+        // The node leaves the page BEFORE its listeners are disposed: removing a focused input with an edited value makes
+        // the browser fire `change` on it during removeChild, while it is still in the page, and Blazor delivers that
+        // event (SpawnGen's Enter-to-rename input; OnDomEvent queues it until the batch is applied).
         if (child.Node is Comment)
         {
             while (child.Children.Count > 0)
@@ -1494,14 +1541,16 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
                 child.Children.RemoveAt(0);
                 DetachSubtree(grandchild);
             }
+            child.Node.ParentNode?.RemoveChild(child.Node);
         }
         else
         {
+            child.Node.ParentNode?.RemoveChild(child.Node);
             foreach (var grandchild in child.Children) DisposeListenersDeep(grandchild);
             child.Children.Clear();
         }
 
-        child.Node.ParentNode?.RemoveChild(child.Node);
+        DisposeListeners(child);
     }
 
     void DisposeListeners(LogicalElement element)

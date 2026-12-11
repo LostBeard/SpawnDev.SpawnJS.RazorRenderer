@@ -185,6 +185,61 @@ namespace RazorRendererTests
             Assert.True(ok, $"StateHasChanged() from a native callback did not re-render (count '{TextOf(host, "[data-native-count]")}')");
         }
 
+        // Focus the input, edit it the way typing does (execCommand insertText marks the value user-edited, so removing the
+        // focused input fires `change`), then press Enter (its handler removes the input).
+        async Task EditThenEnterAsync(Element host)
+        {
+            using var input = host.QuerySelector<HTMLInputElement>("[data-cor-input]");
+            Assert.NotNull(input, "ChangeOnRemoveBox did not render its input");
+            input!.Focus();
+            input.SetSelectionRange(1, 1);
+            Document.JSRef!.CallVoid("execCommand", "insertText", false, "x");
+            using var enter = new KeyboardEvent("keydown", new KeyboardEventOptions { Key = "Enter", Bubbles = true });
+            input.DispatchEvent(enter);
+            await Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// The `change` the browser fires while removing a focused, edited input (its own Enter handler removed it) reaches
+        /// @onchange, as under Blazor WebAssembly. RazorRenderer 2.2.7 disposed the input's listeners before removing it,
+        /// so SpawnGen's Enter-to-rename lost the new name (measured with trusted key presses in Chrome, 2026-12-11).
+        /// </summary>
+        [RendererTest]
+        public async Task ChangeFiredByRemovingTheInputReachesItsHandlerTest()
+        {
+            HostCapabilities.RequireBrowser();
+            var host = NewHost();
+            var mappings = NewMappings();
+            mappings.Add<ChangeOnRemoveBox>(host);
+            var r = NewRenderer(mappings);
+            await r.Ready;
+            Assert.True(await WaitForAsync(() => TextOf(host, "[data-cor-shown]") == "shown"), "ChangeOnRemoveBox did not render");
+            await EditThenEnterAsync(host);
+            Assert.True(await WaitForAsync(() => TextOf(host, "[data-cor-shown]") == "removed"), "Enter did not remove the input");
+            var ok = await WaitForAsync(() => TextOf(host, "[data-cor-changed]") == "ax");
+            Assert.True(ok, $"the change fired while the input was removed did not reach @onchange (got '{TextOf(host, "[data-cor-changed]")}', want 'ax')");
+        }
+
+        /// <summary>
+        /// A caller may dispose its host wrapper after mounting (`using var host = ...`): the renderer keeps its own
+        /// reference. 2.2.7 kept the caller's wrapper, and the next update that removed nodes threw a
+        /// NullReferenceException in GetRootNode, leaving the renderer's tree out of step with the DOM.
+        /// </summary>
+        [RendererTest]
+        public async Task MountSurvivesTheCallerDisposingItsHostTest()
+        {
+            HostCapabilities.RequireBrowser();
+            var host = NewHost();
+            var r = NewRenderer(NewMappings());
+            await r.Ready;
+            using (var callersWrapper = host.JSRefAs<Element>())
+                await r.RenderComponentAsync<ChangeOnRemoveBox>(callersWrapper);
+            Assert.True(await WaitForAsync(() => TextOf(host, "[data-cor-shown]") == "shown"), "ChangeOnRemoveBox did not render");
+            await EditThenEnterAsync(host);
+            var ok = await WaitForAsync(() => TextOf(host, "[data-cor-shown]") == "removed" && TextOf(host, "[data-cor-changed]") == "ax");
+            Assert.True(ok, $"after the caller disposed its host wrapper the update failed (shown '{TextOf(host, "[data-cor-shown]")}', changed '{TextOf(host, "[data-cor-changed]")}')");
+        }
+
         /// <summary>A &lt;script&gt; inside markup runs once, with its attributes.</summary>
         [RendererTest]
         public async Task ScriptInMarkupRunsTest()
