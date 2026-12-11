@@ -110,3 +110,13 @@ Legend: ✅ done · 🔜 in progress/next · ⬜ backlog
    `dotnet run --project TestRunner` to green.
 5. Add to the demo (`RazorRendererDemo/App.razor`) once it looks right, for TJ to confirm.
 6. Update the Status table + Roadmap here. Commit (bugfix/feature increment = push-worthy, Rule 10).
+
+## Renderer: open parity item (Lore, 2026-12-11)
+
+`<input @onchange @onkeydown>` whose Enter keydown handler removes the input: under Blazor WebAssembly the `change` that
+follows Enter still reaches `@onchange`; under RazorRenderer 2.2.7 it never does (SpawnGen tab rename, before e16b256;
+worked around there with @oninput + commit on Enter/blur). Likely cause: the inline dispatcher (2.2.7) applies the render
+during the keydown dispatch, so the input and its listener are gone before the browser's default action fires `change`.
+NOT verified. Plan: a Playwright repro with TRUSTED key presses (synthetic events never fire the default `change`) against
+RazorRenderer and a stock Blazor WASM page (SpawnDev.SpawnJS.WebWorkers.DemoBlazor); measure when Blazor applies the
+removal; match it. A microtask deferral would not help (microtasks run before the default action).
