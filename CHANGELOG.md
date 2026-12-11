@@ -2,7 +2,10 @@
 
 All notable changes to SpawnDev.SpawnJS.RazorRenderer and SpawnDev.SpawnJS.RazorUI.
 
-## 2.2.7 - unreleased
+## RazorRenderer 2.2.7 / RazorUI 2.2.7 - 2026-12-11 - Blazor renderer parity; SpawnDev.SpawnJS 3.0.14
+
+- RazorUI 2.2.7: on RazorRenderer 2.2.7 (it pinned 2.2.4). No change of its own.
+- Depends on SpawnDev.SpawnJS 3.0.14 (was 3.0.13).
 
 - **FIX: a bound `<select>` showed its first option on the first render** (Lore, SpawnGen Studio). Attributes are applied before an
   element's children are inserted, so a `<select>` received its value while it had no `<option>`s and the browser dropped it. Ported
