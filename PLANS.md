@@ -120,3 +120,7 @@ during the keydown dispatch, so the input and its listener are gone before the b
 NOT verified. Plan: a Playwright repro with TRUSTED key presses (synthetic events never fire the default `change`) against
 RazorRenderer and a stock Blazor WASM page (SpawnDev.SpawnJS.WebWorkers.DemoBlazor); measure when Blazor applies the
 removal; match it. A microtask deferral would not help (microtasks run before the default action).
+Read so far (2026-12-11, Blazor 10.0 blazor.webassembly.js): Blazor's EventDelegator sends a DOM event to .NET with
+`invokeMethodAsync("DispatchEventAsync", ...)`, which calls the exported `BeginInvokeDotNet` synchronously from the listener.
+Whether the handler or its render then waits until the current JS task ends depends on .NET's WebAssemblyCallQueue /
+WebAssemblyRenderer.ProcessPendingRender, not in the bundle: measure it (repro above), do not infer it.
