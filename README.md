@@ -165,6 +165,8 @@ Ported from Blazor's renderer (2.2.7):
   Types.
 
 - Mounting into an element replaces its existing content (a loading placeholder).
+- The renderer keeps its own reference to the host, so disposing your wrapper after `RenderComponentAsync` is fine (2.2.8).
+- A `change` the browser fires while a render removes a focused, edited input (an Enter key handler that hides it) reaches `@onchange`, as in Blazor WebAssembly (2.2.8).
 
 Not ported: event delegation. Listeners are per element, which is correct; measured at ~33 us a row with a handler
 (`ListenerCostReportTest`), so delegation would not pay for itself.
