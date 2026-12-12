@@ -5,8 +5,8 @@
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<LangVersion>latest</LangVersion>
-		<Version>2.2.7</Version>
-		<PackageReleaseNotes>v2.2.7 - On SpawnDev.SpawnJS.RazorRenderer 2.2.7 (SpawnDev.SpawnJS 3.0.14). No change of its own. Full history: CHANGELOG.md</PackageReleaseNotes>
+		<Version>2.2.8</Version>
+		<PackageReleaseNotes>v2.2.8 - On SpawnDev.SpawnJS.RazorRenderer 2.2.8. No change of its own. Full history: CHANGELOG.md</PackageReleaseNotes>
 		<Authors>LostBeard</Authors>
 		<Title>SpawnDev.SpawnJS.RazorUI</Title>
 		<Description>A small, themeable UI component library for SpawnDev.SpawnJS.RazorRenderer.</Description>
@@ -57,7 +57,7 @@
 
 	<!-- PackageReference used for Release builds -->
 	<ItemGroup Condition=" '$(Configuration)' == 'Release' ">
-		<PackageReference Include="SpawnDev.SpawnJS.RazorRenderer" Version="2.2.7" />
+		<PackageReference Include="SpawnDev.SpawnJS.RazorRenderer" Version="2.2.8" />
 	</ItemGroup>
 
 	<ItemGroup>

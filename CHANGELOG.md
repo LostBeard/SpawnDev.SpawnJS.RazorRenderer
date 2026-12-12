@@ -2,7 +2,10 @@
 
 All notable changes to SpawnDev.SpawnJS.RazorRenderer and SpawnDev.SpawnJS.RazorUI.
 
-## RazorRenderer 2.2.8 - unreleased
+## RazorRenderer 2.2.8 / RazorUI 2.2.8 - 2026-12-12 - change fired by removing an input; mount owns its host
+
+- RazorUI 2.2.8: on RazorRenderer 2.2.8. No change of its own.
+- Gate: TestRunner (Debug, project references) 75/0 on e787f29; both new tests red-checked against 2.2.7.
 
 - **FIX: a `change` fired by removing an input was lost** (Lore, SpawnGen Studio: Enter-to-rename). When a handler's render
   removes a focused input the user edited, the browser fires `change` on it during the removal, while it is still in the page;
