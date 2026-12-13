@@ -4,8 +4,8 @@
 		<TargetFrameworks>net10.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
-		<Version>2.2.8</Version>
-		<PackageReleaseNotes>v2.2.8 - Fix: a change fired by removing an input reaches its handler (Blazor parity); the mount owns its host reference. Full history: CHANGELOG.md</PackageReleaseNotes>
+		<Version>2.2.9</Version>
+		<PackageReleaseNotes>v2.2.9 - Security: Microsoft.AspNetCore.Components.Web 10.0.16 (CVE-2026-136568 / GHSA-rqwp-67g9-2w53, Microsoft.Extensions.Validation below 10.0.16). Full history: CHANGELOG.md</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>
@@ -37,7 +37,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.10" />
+		<PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
 		<PackageReference Include="SpawnDev.SpawnJS" Version="3.0.14" />
 	</ItemGroup>
 

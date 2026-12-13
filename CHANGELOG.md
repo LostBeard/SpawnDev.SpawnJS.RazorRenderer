@@ -2,6 +2,16 @@
 
 All notable changes to SpawnDev.SpawnJS.RazorRenderer and SpawnDev.SpawnJS.RazorUI.
 
+## RazorRenderer 2.2.9 / RazorUI 2.2.9 - 2026-12-13 - security: ASP.NET Core 10.0.16
+
+- Microsoft.AspNetCore.Components.Web 10.0.10 -> 10.0.16 in both packages: it brings Microsoft.Extensions.Validation
+  (via Components.Forms), vulnerable below 10.0.16 (CVE-2026-136568 / GHSA-rqwp-67g9-2w53, ASP.NET Core denial of service;
+  consumers saw NU1903). Reported by Lore (SpawnGen). No code change.
+- RazorUI 2.2.9: on RazorRenderer 2.2.9.
+- Gate: TestRunner (Release, RazorUI on the packed renderer 2.2.9) 75/0, no console errors. The runner now names the URL of
+  any failed request; the test host serves the two sheets SharedStyleSheetTests attaches and no longer requests a favicon
+  (they were 3 unexplained 404s in every run).
+
 ## RazorRenderer 2.2.8 / RazorUI 2.2.8 - 2026-12-12 - change fired by removing an input; mount owns its host
 
 - RazorUI 2.2.8: on RazorRenderer 2.2.8. No change of its own.

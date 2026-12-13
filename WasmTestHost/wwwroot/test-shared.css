@@ -1,0 +1,2 @@
+/* Served for SharedStyleSheetTests (the shared sheet it attaches into a shadow root). */
+.shared-sheet-marker { --shared-sheet: 1; }

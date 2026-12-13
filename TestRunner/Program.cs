@@ -129,6 +129,10 @@ static async Task<int> RunAsync(string url, bool headed, bool verbose)
         }
     };
     page.PageError += (_, err) => Console.WriteLine($"  [pageerror] {err}");
+    // The console's "Failed to load resource" line carries no URL; name it here so a 404 can be told apart from a real miss.
+    // On the context, not the page: a worker's requests do not reach the page's events.
+    page.Context.Response += (_, res) => { if (res.Status >= 400) Console.WriteLine($"  [http {res.Status}] {res.Url}"); };
+    page.Context.RequestFailed += (_, req) => Console.WriteLine($"  [requestfailed] {req.Url} {req.Failure}");
 
     Console.WriteLine($"running {url}");
     // Navigate only until the document is parsed - NOT network-idle. The real completion signal is the
