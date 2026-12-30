@@ -1241,7 +1241,8 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
         {
             case "value":
                 {
-                    // A literal value="" arrives as true (Razor compiles it to AddAttribute(n, "value")): empty, as in Blazor
+                    // A literal value="" arrives as true (Razor compiles it to AddAttribute(n, "value")). It is empty, not "True": Blazor reads the value with
+                    // readStringField(..., true), which makes "" of true and null of false (blazor.webassembly.js 9.0.0 to 10.0.16, read by Worf 2026-12-29).
                     var text = value switch { null or false => null, true => "", string s => s, _ => value.ToString() };
                     if (element.IsTag("option"))
                     {
