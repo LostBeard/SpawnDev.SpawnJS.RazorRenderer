@@ -4,8 +4,8 @@
 		<TargetFrameworks>net10.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
-		<Version>2.2.9</Version>
-		<PackageReleaseNotes>v2.2.9 - Security: Microsoft.AspNetCore.Components.Web 10.0.16 (CVE-2026-136568 / GHSA-rqwp-67g9-2w53, Microsoft.Extensions.Validation below 10.0.16). Full history: CHANGELOG.md</PackageReleaseNotes>
+		<Version>2.2.10</Version>
+		<PackageReleaseNotes>v2.2.10 - A literal value="" on a component or element is empty, no longer "True".</PackageReleaseNotes>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<EmbedAllSources>true</EmbedAllSources>
