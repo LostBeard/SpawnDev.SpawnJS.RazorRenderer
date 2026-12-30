@@ -1,0 +1,16 @@
+@* Literal empty values: Razor compiles value="" to AddAttribute(n, "value"), which is the value true. *@
+<select data-choice @bind="Choice">
+    <option value="">automatic</option>
+    <option value="cuda">CUDA</option>
+</select>
+<select data-literal value=""><option value="x">x</option><option value="">none</option></select>
+<input data-input value="" />
+<textarea data-area value=""></textarea>
+<button data-button value="">go</button>
+<input data-flag value="@Flag" />
+<output data-chosen>[@Choice]</output>
+
+@code {
+    string Choice = "cuda";
+    bool Flag = true;
+}

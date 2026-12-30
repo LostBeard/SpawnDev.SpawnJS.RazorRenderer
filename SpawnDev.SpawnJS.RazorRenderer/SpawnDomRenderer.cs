@@ -1241,7 +1241,8 @@ public sealed class SpawnDomRenderer : Renderer, IBackgroundService
         {
             case "value":
                 {
-                    var text = value is null ? null : value as string ?? value.ToString();
+                    // A literal value="" arrives as true (Razor compiles it to AddAttribute(n, "value")): empty, as in Blazor
+                    var text = value switch { null or false => null, true => "", string s => s, _ => value.ToString() };
                     if (element.IsTag("option"))
                     {
                         var option = (Element)element.Node;

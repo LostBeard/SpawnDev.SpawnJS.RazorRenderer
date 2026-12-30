@@ -2,6 +2,10 @@
 
 All notable changes to SpawnDev.SpawnJS.RazorRenderer and SpawnDev.SpawnJS.RazorUI.
 
+## Next
+
+- Fixed: a literal `value=""` on an `option`, `input`, `select` or `textarea` became "True". It is empty now, as in Blazor, so choosing "none" or "automatic" in a list gives the page an empty text. Test `LiteralEmptyValueIsEmptyTest`.
+
 ## RazorRenderer 2.2.9 / RazorUI 2.2.9 - 2026-12-13 - security: ASP.NET Core 10.0.16
 
 - Microsoft.AspNetCore.Components.Web 10.0.10 -> 10.0.16 in both packages: it brings Microsoft.Extensions.Validation

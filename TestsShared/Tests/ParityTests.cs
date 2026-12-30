@@ -51,6 +51,39 @@ namespace RazorRendererTests
             Assert.Equal("b,c", SelectedValues(host, "[data-multi]"), "a <select multiple> bound to [b, c] must select b and c");
         }
 
+        /// <summary>A literal value="" is empty on every element, not "True" (Worf, BrainSpawn, 2026-12-29: "automatic" in a list gave the page "True").</summary>
+        [RendererTest]
+        public async Task LiteralEmptyValueIsEmptyTest()
+        {
+            HostCapabilities.RequireBrowser();
+            var host = NewHost();
+            var mappings = NewMappings();
+            mappings.Add<EmptyValueBox>(host);
+            var r = NewRenderer(mappings);
+            await r.Ready;
+            Assert.Equal("cuda", SelectedValues(host, "[data-choice]"), "the bound choice");
+            using (var option = host.QuerySelector<HTMLOptionElement>("[data-choice] option"))
+                Assert.Equal("", option!.GetAttribute("value"), "the value of <option value=\"\">");
+            Assert.Equal("", SelectedValues(host, "[data-literal]"), "<select value=\"\"> has to select the option with the empty value");
+            using (var select = host.QuerySelector<HTMLSelectElement>("[data-literal]"))
+                Assert.Equal(1, select!.SelectedIndex, "the selected option of <select value=\"\">");
+            Assert.Equal("", InputValue(host, "[data-input]"), "<input value=\"\">");
+            Assert.Equal("", InputValue(host, "[data-flag]"), "<input value=\"@true\">, as in Blazor");
+            using (var area = host.QuerySelector<HTMLTextAreaElement>("[data-area]"))
+                Assert.Equal("", area!.Value, "<textarea value=\"\">");
+            using (var button = host.QuerySelector<Element>("[data-button]"))
+                Assert.Equal("", button!.GetAttribute("value"), "<button value=\"\">");
+
+            using (var select = host.QuerySelector<HTMLSelectElement>("[data-choice]"))
+            {
+                select!.SelectedIndex = 0;
+                using var ev = new Event("change");
+                select.DispatchEvent(ev);
+            }
+            using var chosen = host.QuerySelector<Element>("[data-chosen]");
+            Assert.Equal("[]", chosen!.TextContent, "choosing the option with the empty value");
+        }
+
         /// <summary>The same with `multiple` after @bind in the markup and the options from a loop.</summary>
         [RendererTest]
         public async Task MultiSelectWithMultipleAfterBindTest()
