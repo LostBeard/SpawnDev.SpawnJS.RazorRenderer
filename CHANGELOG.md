@@ -2,7 +2,7 @@
 
 All notable changes to SpawnDev.SpawnJS.RazorRenderer and SpawnDev.SpawnJS.RazorUI.
 
-## Next
+## RazorRenderer 2.2.10 - 2026-12-31
 
 - Fixed: a literal `value=""` on an `option`, `input`, `select` or `textarea` became "True". It is empty now, as in Blazor, so choosing "none" or "automatic" in a list gives the page an empty text. Test `LiteralEmptyValueIsEmptyTest`.
 
